@@ -1,0 +1,536 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Windows XP Photo Cropper Pro</title>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    font-family: Tahoma, Arial, sans-serif;
+    background: #3a6ea5;
+    color: #000;
+}
+
+.titlebar {
+    background: linear-gradient(#3988e5, #0053b4 50%, #003d91);
+    color: white;
+    padding: 12px;
+    font-weight: bold;
+    font-size: 16px;
+    border-radius: 8px 8px 0 0;
+}
+
+.window {
+    width: 95%;
+    max-width: 1050px;
+    margin: 25px auto;
+    background: #ece9d8;
+    border: 3px solid #1854a3;
+    border-radius: 10px 10px 4px 4px;
+    box-shadow: 5px 8px 20px #173451;
+    overflow: hidden;
+}
+
+.toolbar {
+    padding: 10px;
+    background: #f5f4ed;
+    border-bottom: 1px solid #aaa;
+}
+
+button, select {
+    font-family: Tahoma;
+    padding: 7px 12px;
+    margin: 3px;
+    border: 1px solid #777;
+    border-radius: 3px;
+    background: linear-gradient(white, #dedede);
+    cursor: pointer;
+}
+
+button:hover {
+    background: #d6e8fa;
+    border-color: #3478c8;
+}
+
+button:active {
+    background: #b7d4f0;
+}
+
+.primary {
+    background: linear-gradient(#80c4ff, #2675d0);
+    color: white;
+    font-weight: bold;
+}
+
+.workspace {
+    padding: 15px;
+    background: #d7e5f5;
+    min-height: 430px;
+    text-align: center;
+}
+
+.canvas-area {
+    display: inline-block;
+    max-width: 100%;
+    background: #fff;
+    border: 3px inset #aaa;
+    overflow: hidden;
+}
+
+canvas {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    cursor: crosshair;
+}
+
+.panel {
+    padding: 12px;
+    background: #f4f2e9;
+    border-top: 1px solid #aaa;
+}
+
+.status {
+    padding: 8px;
+    background: #e4e4e4;
+    border-top: 1px solid #aaa;
+    font-size: 12px;
+}
+
+h3 {
+    color: #174c8b;
+    margin: 5px 0 12px;
+}
+
+input[type=file] {
+    max-width: 100%;
+}
+
+@media(max-width:600px) {
+    .window {
+        width: 98%;
+        margin: 5px auto;
+    }
+    button {
+        padding: 6px;
+        font-size: 12px;
+    }
+}
+</style>
+</head>
+
+<body>
+
+<div class="window">
+
+<div class="titlebar">
+    🖼 VPSAIDEV Photo Cropper Pro
+</div>
+
+<div class="toolbar">
+    <button onclick="document.getElementById('file').click()">
+        📂 Open Image
+    </button>
+
+    <input type="file" id="file"
+           accept="image/*" hidden>
+
+    <button onclick="rotate()">↻ Rotate</button>
+    <button onclick="zoom(1.2)">＋ Zoom</button>
+    <button onclick="zoom(0.8)">－ Zoom</button>
+    <button onclick="reset()">Reset</button>
+</div>
+
+<div class="workspace">
+
+<h3>Image Editing Workspace</h3>
+
+<div class="canvas-area">
+    <canvas id="canvas" width="800" height="450"></canvas>
+</div>
+
+<p>Drag on the image to select your crop area.</p>
+
+</div>
+
+<div class="panel">
+
+<h3>Crop Settings</h3>
+
+<label>Aspect Ratio:</label>
+
+<select id="ratio">
+    <option value="free">Free Selection</option>
+    <option value="1">1:1 Square</option>
+    <option value="1.3333">4:3</option>
+    <option value="1.7778">16:9</option>
+    <option value="0.75">3:4 Portrait</option>
+</select>
+
+<br><br>
+
+<button class="primary" onclick="crop()">
+    ✂ Crop Image
+</button>
+
+<button onclick="download('png')">
+    Save PNG
+</button>
+
+<button onclick="download('jpeg')">
+    Save JPEG
+</button>
+
+</div>
+
+<div class="status" id="status">
+    Ready - No image loaded.
+</div>
+
+</div>
+
+<script>
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+let img = new Image();
+let loaded = false;
+let scale = 1;
+let rotation = 0;
+
+let selection = null;
+let start = null;
+let cropped = false;
+
+function message(text) {
+    document.getElementById("status").textContent = text;
+}
+
+function loadImage(file) {
+    if (!file || !file.type.startsWith("image/")) {
+        message("Please select a valid image.");
+        return;
+    }
+
+    const url = URL.createObjectURL(file);
+
+    img.onload = function() {
+        loaded = true;
+        rotation = 0;
+        scale = Math.min(
+            800 / img.width,
+            450 / img.height,
+            1
+        );
+
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+
+        selection = null;
+        cropped = false;
+        draw();
+
+        message("Loaded: " + file.name);
+        URL.revokeObjectURL(url);
+    };
+
+    img.onerror = function() {
+        message("Could not load this image.");
+        URL.revokeObjectURL(url);
+    };
+
+    img.src = url;
+}
+
+document.getElementById("file")
+.addEventListener("change", function(e) {
+    loadImage(e.target.files[0]);
+});
+
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    if (!loaded) {
+        ctx.fillStyle = "#e7edf5";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "#456";
+        ctx.textAlign = "center";
+        ctx.font = "18px Tahoma";
+        ctx.fillText(
+            "Open an image to begin editing",
+            canvas.width / 2,
+            canvas.height / 2
+        );
+        return;
+    }
+
+    ctx.save();
+
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    ctx.rotate(rotation * Math.PI / 180);
+
+    let w = img.width * scale;
+    let h = img.height * scale;
+
+    ctx.drawImage(img, -w / 2, -h / 2, w, h);
+    ctx.restore();
+
+    if (selection && !cropped) {
+        ctx.save();
+
+        ctx.fillStyle = "rgba(0,0,0,0.45)";
+
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        const x = Math.min(selection.x, selection.x2);
+        const y = Math.min(selection.y, selection.y2);
+        const w = Math.abs(selection.x2 - selection.x);
+        const h = Math.abs(selection.y2 - selection.y);
+
+        ctx.clearRect(x, y, w, h);
+
+        ctx.drawImage(
+            canvas,
+            x, y, w, h,
+            x, y, w, h
+        );
+
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 3]);
+        ctx.strokeRect(x, y, w, h);
+
+        ctx.restore();
+    }
+}
+
+function position(e) {
+    const rect = canvas.getBoundingClientRect();
+
+    return {
+        x: (e.clientX - rect.left) *
+            canvas.width / rect.width,
+        y: (e.clientY - rect.top) *
+            canvas.height / rect.height
+    };
+}
+
+canvas.addEventListener("pointerdown", e => {
+    if (!loaded) return;
+
+    canvas.setPointerCapture(e.pointerId);
+    start = position(e);
+    selection = {
+        x: start.x,
+        y: start.y,
+        x2: start.x,
+        y2: start.y
+    };
+
+    draw();
+});
+
+canvas.addEventListener("pointermove", e => {
+    if (!start) return;
+
+    const p = position(e);
+
+    selection.x2 = p.x;
+    selection.y2 = p.y;
+
+    const ratio = document.getElementById("ratio").value;
+
+    if (ratio !== "free") {
+        const r = Number(ratio);
+        let w = Math.abs(p.x - start.x);
+        let h = Math.abs(p.y - start.y);
+
+        if (w / Math.max(h, 0.001) > r) {
+            w = h * r;
+        } else {
+            h = w / r;
+        }
+
+        selection.x2 = start.x +
+            Math.sign(p.x - start.x) * w;
+
+        selection.y2 = start.y +
+            Math.sign(p.y - start.y) * h;
+    }
+
+    draw();
+});
+
+canvas.addEventListener("pointerup", () => {
+    start = null;
+});
+
+function crop() {
+    if (!loaded) {
+        message("Open an image first.");
+        return;
+    }
+
+    if (!selection) {
+        message("Select an area before cropping.");
+        return;
+    }
+
+    const x = Math.max(0, Math.min(
+        selection.x, selection.x2
+    ));
+
+    const y = Math.max(0, Math.min(
+        selection.y, selection.y2
+    ));
+
+    const w = Math.min(
+        canvas.width - x,
+        Math.abs(selection.x2 - selection.x)
+    );
+
+    const h = Math.min(
+        canvas.height - y,
+        Math.abs(selection.y2 - selection.y)
+    );
+
+    if (w < 2 || h < 2) {
+        message("Crop area is too small.");
+        return;
+    }
+
+    const temp = document.createElement("canvas");
+    temp.width = Math.round(w);
+    temp.height = Math.round(h);
+
+    temp.getContext("2d").drawImage(
+        canvas,
+        x, y, w, h,
+        0, 0, temp.width, temp.height
+    );
+
+    img = new Image();
+
+    img.onload = function() {
+        canvas.width = temp.width;
+        canvas.height = temp.height;
+
+        img.width = temp.width;
+        img.height = temp.height;
+
+        scale = 1;
+        rotation = 0;
+        selection = null;
+        cropped = true;
+
+        draw();
+        message("Image cropped successfully.");
+    };
+
+    img.src = temp.toDataURL("image/png");
+}
+
+function zoom(value) {
+    if (!loaded) return;
+
+    scale *= value;
+    scale = Math.max(0.1, Math.min(scale, 5));
+
+    canvas.width = Math.max(1,
+        Math.round(img.width * scale));
+
+    canvas.height = Math.max(1,
+        Math.round(img.height * scale));
+
+    selection = null;
+    cropped = false;
+
+    draw();
+    message("Zoom: " + Math.round(scale * 100) + "%");
+}
+
+function rotate() {
+    if (!loaded) return;
+
+    rotation = (rotation + 90) % 360;
+
+    const w = canvas.width;
+    canvas.width = canvas.height;
+    canvas.height = w;
+
+    selection = null;
+    cropped = false;
+
+    draw();
+    message("Image rotated.");
+}
+
+function reset() {
+    if (!loaded) return;
+
+    rotation = 0;
+    scale = Math.min(
+        800 / img.width,
+        450 / img.height,
+        1
+    );
+
+    canvas.width = Math.round(img.width * scale);
+    canvas.height = Math.round(img.height * scale);
+
+    selection = null;
+    cropped = false;
+
+    draw();
+    message("Workspace reset.");
+}
+
+function download(format) {
+    if (!loaded) {
+        message("Open an image first.");
+        return;
+    }
+
+    const output = document.createElement("canvas");
+
+    const swap = rotation % 180 !== 0;
+
+    output.width = swap ? img.height : img.width;
+    output.height = swap ? img.width : img.height;
+
+    const c = output.getContext("2d");
+
+    c.translate(output.width / 2, output.height / 2);
+    c.rotate(rotation * Math.PI / 180);
+
+    c.drawImage(
+        img,
+        -img.width / 2,
+        -img.height / 2
+    );
+
+    const mime = format === "jpeg"
+        ? "image/jpeg"
+        : "image/png";
+
+    const link = document.createElement("a");
+
+    link.download = "VPSAIDEV-Cropped." + format;
+    link.href = output.toDataURL(mime, 0.92);
+    link.click();
+
+    message("Image exported as " + format.toUpperCase());
+}
+
+draw();
+</script>
+
+</body>
+</html>
